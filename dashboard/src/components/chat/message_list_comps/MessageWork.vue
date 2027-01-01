@@ -58,21 +58,31 @@ const liveStart = ref<number | null>(null);
 const liveEnd = ref<number | null>(null);
 let timer: ReturnType<typeof setInterval> | undefined;
 
-const workBlocks = computed(() => {
-  if (props.isUser) return { process: [], response: props.blocks };
+const responsePartTypes = new Set([
+  "view",
+  "image",
+  "file",
+  "record",
+  "video",
+]);
+
+function splitWorkBlocks(blocks: MessageDisplayBlock[], isUser: boolean) {
+  if (isUser) return { process: [], response: blocks };
+  const safeBlocks = Array.isArray(blocks) ? blocks : [];
   const boundary =
-    props.blocks.length -
-    (props.blocks[props.blocks.length - 1]?.kind === "content" ? 1 : 0);
+    safeBlocks.length -
+    (safeBlocks[safeBlocks.length - 1]?.kind === "content" ? 1 : 0);
   const process: MessageDisplayBlock[] = [];
   const response: MessageDisplayBlock = { kind: "content", parts: [] };
-  for (const [index, block] of props.blocks.entries()) {
+  for (const [index, block] of safeBlocks.entries()) {
+    const blockParts = Array.isArray(block?.parts) ? block.parts : [];
     if (index >= boundary) {
-      response.parts.push(...block.parts);
+      response.parts.push(...blockParts);
       continue;
     }
-    // Keep interactive views and images visible across tool calls.
-    const parts = block.parts.filter((part) => {
-      if (part.type !== "view" && part.type !== "image") return true;
+    // Keep attachments and interactive views visible across tool calls.
+    const parts = blockParts.filter((part) => {
+      if (!part || !responsePartTypes.has(part.type)) return true;
       response.parts.push(part);
       return false;
     });
@@ -82,6 +92,10 @@ const workBlocks = computed(() => {
     else process.push({ kind: block.kind, parts });
   }
   return { process, response: response.parts.length ? [response] : [] };
+}
+
+const workBlocks = computed(() => {
+  return splitWorkBlocks(props.blocks, props.isUser);
 });
 const processBlocks = computed(() => workBlocks.value.process);
 const finalBlocks = computed(() => workBlocks.value.response);
